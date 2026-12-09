@@ -1,0 +1,20 @@
+{
+  "name": "jobpilot",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Monitora vagas e e-mails, faz triagem com Claude e mostra tudo num painel.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env --no-warnings=ExperimentalWarning src/server.js",
+    "sync": "node --env-file-if-exists=.env --no-warnings=ExperimentalWarning src/cli.js sync",
+    "demo": "DB_PATH=data/demo.db node --no-warnings=ExperimentalWarning src/cli.js demo && DB_PATH=data/demo.db SYNC_INTERVAL_MIN=0 node --no-warnings=ExperimentalWarning src/server.js"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "imapflow": "^2.12.2",
+    "mailparser": "^3.15.2"
+  }
+}

@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jobpilot · Painel</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside class="sidebar">
+  <div class="brand"><span class="brand-dot"></span>Jobpilot</div>
+  <nav>
+    <a href="#overview" data-view="overview">Visão geral</a>
+    <a href="#jobs" data-view="jobs">Vagas <span class="pill" id="nav-jobs"></span></a>
+    <a href="#board" data-view="board">Candidaturas</a>
+    <a href="#emails" data-view="emails">E-mails <span class="pill pill-hot" id="nav-emails"></span></a>
+    <a href="#profile" data-view="profile">Meu perfil</a>
+    <a href="#runs" data-view="runs">Execuções</a>
+  </nav>
+  <div class="sidebar-foot" id="last-run">—</div>
+</aside>
+
+<main>
+  <header class="topbar">
+    <h1 id="view-title">Visão geral</h1>
+    <div class="topbar-actions">
+      <button class="btn" id="btn-add">+ Vaga manual</button>
+      <button class="btn btn-primary" id="btn-sync"><span class="spinner"></span><span class="label">Sincronizar agora</span></button>
+    </div>
+  </header>
+
+  <!-- VISÃO GERAL -->
+  <section class="view" id="view-overview">
+    <div class="kpis" id="kpis"></div>
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-head"><h2>Vagas recebidas · últimos 14 dias</h2><span class="legend"><i class="sw sw-all"></i>todas <i class="sw sw-top"></i>nota ≥ 80</span></div>
+        <div class="bars" id="chart"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Funil de candidaturas</h2></div>
+        <div id="funnel"></div>
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-head"><h2>Precisa da sua atenção</h2></div>
+        <ul class="list" id="attention"></ul>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Melhores vagas para avaliar</h2><a href="#jobs" class="link">ver todas</a></div>
+        <ul class="list" id="top-jobs"></ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- VAGAS -->
+  <section class="view" id="view-jobs" hidden>
+    <div class="filters">
+      <input type="search" id="f-q" placeholder="Buscar título, empresa ou local…">
+      <select id="f-status">
+        <option value="nova">Para avaliar</option>
+        <option value="salva">Salvas</option>
+        <option value="aplicada,entrevista,proposta">Em andamento</option>
+        <option value="descartada">Descartadas</option>
+        <option value="">Todas</option>
+      </select>
+      <select id="f-source">
+        <option value="">Todas as fontes</option>
+        <option>linkedin</option><option>gupy</option><option>indeed</option><option>glassdoor</option><option>programathor</option><option>manual</option><option>outro</option>
+      </select>
+      <label class="range">Nota mínima <input type="range" id="f-min" min="0" max="100" step="5" value="0"><b id="f-min-v">0</b></label>
+      <select id="f-sort"><option value="">Maior nota</option><option value="recentes">Mais recentes</option></select>
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>Nota</th><th>Vaga</th><th>Local</th><th>Fonte</th><th>Status</th><th></th></tr></thead>
+        <tbody id="jobs-body"></tbody>
+      </table>
+      <p class="empty" id="jobs-empty" hidden>Nenhuma vaga com esses filtros.</p>
+    </div>
+  </section>
+
+  <!-- KANBAN -->
+  <section class="view" id="view-board" hidden>
+    <p class="hint">Arraste os cartões entre as colunas para atualizar o status.</p>
+    <div class="board" id="board"></div>
+  </section>
+
+  <!-- E-MAILS -->
+  <section class="view" id="view-emails" hidden>
+    <div class="chips" id="email-chips"></div>
+    <ul class="mail-list" id="mail-list"></ul>
+    <p class="empty" id="mail-empty" hidden>Nenhum e-mail nesta categoria.</p>
+  </section>
+
+  <!-- PERFIL -->
+  <section class="view" id="view-profile" hidden>
+    <p class="hint">É com este texto que o robô decide a nota de cada vaga. Mudou de ideia sobre salário, modelo ou stack? Edite aqui.</p>
+    <textarea id="profile-text" spellcheck="false"></textarea>
+    <div class="row-end"><button class="btn btn-primary" id="btn-save-profile">Salvar perfil</button></div>
+  </section>
+
+  <!-- EXECUÇÕES -->
+  <section class="view" id="view-runs" hidden>
+    <ul class="runs" id="runs"></ul>
+  </section>
+</main>
+
+<!-- Detalhe da vaga -->
+<div class="drawer-backdrop" id="drawer-bg" hidden></div>
+<aside class="drawer" id="drawer" hidden></aside>
+
+<!-- Nova vaga manual -->
+<dialog id="dlg-add">
+  <form method="dialog" id="form-add">
+    <h2>Adicionar vaga manualmente</h2>
+    <label>Título*<input name="title" required></label>
+    <label>Empresa<input name="company"></label>
+    <label>Link<input name="url" type="url" placeholder="https://"></label>
+    <div class="grid-2 tight">
+      <label>Local<input name="location"></label>
+      <label>Modelo
+        <select name="workplace"><option value="remoto">Remoto</option><option value="hibrido">Híbrido</option><option value="presencial">Presencial</option><option value="desconhecido">Não sei</option></select>
+      </label>
+    </div>
+    <label>Salário<input name="salary"></label>
+    <label>Notas<textarea name="notes" rows="3"></textarea></label>
+    <div class="row-end">
+      <button class="btn" value="cancel" formnovalidate>Cancelar</button>
+      <button class="btn btn-primary" value="ok">Adicionar</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

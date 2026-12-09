@@ -1,0 +1,13 @@
+[Unit]
+Description=Jobpilot (painel + sincronização de vagas)
+After=network-online.target
+
+[Service]
+WorkingDirectory=@APP_DIR@
+Environment=PATH=@NODE_DIR@:/usr/local/bin:/usr/bin:/bin
+ExecStart=@NODE_DIR@/node --env-file-if-exists=.env --no-warnings=ExperimentalWarning src/server.js
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

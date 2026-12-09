@@ -1,0 +1,8 @@
+[Unit]
+Description=Jobpilot: deploy da branch production
+
+[Service]
+Type=oneshot
+Environment=PATH=@NODE_DIR@:/usr/local/bin:/usr/bin:/bin
+Environment=APP_DIR=@APP_DIR@
+ExecStart=@APP_DIR@/deploy/deploy.sh
