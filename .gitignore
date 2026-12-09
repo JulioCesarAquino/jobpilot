@@ -4,3 +4,5 @@ data/*.db
 data/*.db-*
 data/*.log
 profile.md
+resume.json
+data/resumes/

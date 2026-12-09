@@ -1,7 +1,11 @@
 import express from 'express';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { db, addEvent, urlKey, parseJSON, PROFILE_PATH } from './db.js';
+import { existsSync } from 'node:fs';
 import { runSync, isRunning } from './pipeline.js';
+import { scoreJobs } from './triage.js';
+import { fetchJobDescription } from './jobpage.js';
+import { tailorResume, buildResumePdf, resumePdfPath, loadMaster } from './resume.js';
 
 const app = express();
 app.use(express.json());
@@ -11,7 +15,17 @@ const JOB_STATUSES = ['nova', 'salva', 'aplicada', 'entrevista', 'proposta', 're
 const EMAIL_STATUSES = ['novo', 'lido', 'respondido', 'arquivado'];
 const PROFILE = PROFILE_PATH;
 
-const jobOut = (j) => j && ({ ...j, reasons: parseJSON(j.reasons), red_flags: parseJSON(j.red_flags) });
+const jobOut = (j) => {
+  if (!j) return j;
+  const { resume_json: rj, ...rest } = j;
+  const r = parseJSON(rj, null);
+  return {
+    ...rest,
+    reasons: parseJSON(j.reasons),
+    red_flags: parseJSON(j.red_flags),
+    resume: r && { headline: r.headline, highlights: r.highlights, gaps: r.gaps, at: j.resume_at, pdf: existsSync(resumePdfPath(j.id)) },
+  };
+};
 
 // ---- Visão geral ----------------------------------------------------------
 app.get('/api/stats', (_req, res) => {
@@ -89,6 +103,54 @@ app.patch('/api/jobs/:id', (req, res) => {
     db.prepare(`UPDATE jobs SET notes = ?, updated_at = datetime('now') WHERE id = ?`).run(notes, job.id);
   }
   res.json(jobOut(db.prepare('SELECT * FROM jobs WHERE id = ?').get(job.id)));
+});
+
+// ---- Descrição e currículo sob medida ------------------------------------------
+app.post('/api/jobs/:id/description', async (req, res) => {
+  const job = db.prepare('SELECT * FROM jobs WHERE id = ?').get(req.params.id);
+  if (!job) return res.status(404).json({ error: 'Vaga não encontrada' });
+  let description = String(req.body?.description || '').trim();
+  if (!description && req.body?.fetch) {
+    description = (await fetchJobDescription(job.url)) || '';
+    if (!description) return res.status(422).json({ error: 'Não consegui ler a página da vaga (pode exigir login). Copie a descrição no site e cole aqui.' });
+  }
+  if (description.length < 80) return res.status(400).json({ error: 'Descrição muito curta' });
+  // Com a descrição completa, a nota fica mais precisa: avalia de novo.
+  db.prepare(`UPDATE jobs SET description = ?, score = NULL, updated_at = datetime('now') WHERE id = ?`).run(description.slice(0, 12000), job.id);
+  addEvent(job.id, 'descricao', 'Descrição da vaga adicionada');
+  await scoreJobs(() => {}).catch(() => {});
+  res.json(jobOut(db.prepare('SELECT * FROM jobs WHERE id = ?').get(job.id)));
+});
+
+const generating = new Set();
+app.post('/api/jobs/:id/resume', async (req, res) => {
+  const job = db.prepare('SELECT * FROM jobs WHERE id = ?').get(req.params.id);
+  if (!job) return res.status(404).json({ error: 'Vaga não encontrada' });
+  if (generating.has(job.id)) return res.status(409).json({ error: 'Já estou gerando o currículo desta vaga' });
+  generating.add(job.id);
+  try {
+    const tailored = await tailorResume(job);
+    await buildResumePdf(job.id, tailored);
+    db.prepare(`UPDATE jobs SET resume_json = ?, resume_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`)
+      .run(JSON.stringify(tailored), job.id);
+    addEvent(job.id, 'curriculo', job.description ? 'Currículo sob medida gerado' : 'Currículo sob medida gerado (só pelo título)');
+    res.json(jobOut(db.prepare('SELECT * FROM jobs WHERE id = ?').get(job.id)));
+  } catch (e) {
+    res.status(500).json({ error: `Não consegui gerar o currículo: ${e.message}` });
+  } finally {
+    generating.delete(job.id);
+  }
+});
+
+app.get('/api/jobs/:id/resume.pdf', (req, res) => {
+  const job = db.prepare('SELECT id, company FROM jobs WHERE id = ?').get(req.params.id);
+  const pdf = job && resumePdfPath(job.id);
+  if (!pdf || !existsSync(pdf)) return res.status(404).json({ error: 'Currículo ainda não gerado' });
+  const name = String(loadMaster().name || 'Curriculo').toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase());
+  const company = (job.company || 'vaga').replace(/[^\p{L}\p{N} ]/gu, '').trim();
+  res.type('application/pdf');
+  res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(`Curriculo - ${name} - ${company}.pdf`)}`);
+  res.sendFile(pdf);
 });
 
 // ---- E-mails -------------------------------------------------------------

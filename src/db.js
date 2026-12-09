@@ -80,6 +80,12 @@ CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status);
 CREATE INDEX IF NOT EXISTS idx_emails_category ON emails(category);
 `);
 
+// Migrações simples: colunas novas em bancos já existentes.
+for (const [table, col, type] of [['jobs', 'resume_json', 'TEXT'], ['jobs', 'resume_at', 'TEXT']]) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+  if (!cols.includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`);
+}
+
 export function getSetting(key, fallback = null) {
   const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
   return row ? row.value : fallback;

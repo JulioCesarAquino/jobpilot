@@ -1,0 +1,33 @@
+{
+  "name": "NOME SOBRENOME",
+  "headline": "Desenvolvedor(a) Full Stack Pleno · PHP / Laravel · Vue",
+  "contact": ["Cidade – UF", "(00) 00000-0000", "seu-email@gmail.com", "linkedin.com/in/seu-perfil", "github.com/seu-usuario"],
+  "availability": "Disponível imediatamente · Remoto ou híbrido · CLT ou PJ",
+  "facts": [
+    "Fatos verdadeiros e verificáveis sobre você. O Claude só pode usar o que estiver aqui ou nos itens abaixo.",
+    "Ex.: 4 anos de experiência com PHP/Laravel."
+  ],
+  "summary": "Resumo padrão, usado como base para o resumo de cada vaga.",
+  "experience": [
+    {
+      "id": "empresa-atual",
+      "title": "Desenvolvedor Full Stack",
+      "company": "Empresa X · Cidade/UF · Híbrido",
+      "period": "jan/2023 – atual",
+      "context": "Uma linha sobre o sistema em que você trabalha.",
+      "bullets": [
+        { "id": "entrega-1", "text": "<b>Entrega importante:</b> o que você fez, com quais tecnologias e qual resultado." },
+        { "id": "entrega-2", "text": "Outra entrega, com tecnologias e resultado." }
+      ]
+    }
+  ],
+  "projects": [
+    { "id": "projeto-1", "name": "Projeto", "url": "projeto.com", "text": "O que o projeto faz.", "tech": "Laravel, Vue." }
+  ],
+  "skills": [
+    { "group": "Back-end", "items": ["PHP", "Laravel", "APIs REST"] },
+    { "group": "Front-end", "items": ["Vue", "JavaScript"] }
+  ],
+  "education": "<b>Curso</b> — Instituição · concluído em 2020",
+  "languages": "<b>Português</b> — nativo · <b>Inglês</b> — intermediário"
+}

@@ -69,6 +69,13 @@ const VIEWS = {
 let current = 'overview';
 
 function route() {
+  const deep = location.hash.match(/^#vaga-(\d+)$/);
+  if (deep) {
+    history.replaceState(null, '', '#jobs');
+    route();
+    openJob(deep[1]).catch((e) => toast(e.message, true));
+    return;
+  }
   const v = location.hash.slice(1) || 'overview';
   current = VIEWS[v] ? v : 'overview';
   $$('.view').forEach((el) => { el.hidden = el.id !== `view-${current}`; });
@@ -221,6 +228,22 @@ async function openJob(id) {
     </div></section>
     ${j.reasons.length ? `<section><h3>Por que essa nota</h3><ul>${j.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul></section>` : ''}
     ${j.red_flags.length ? `<section><h3>Alertas</h3><ul>${j.red_flags.map((r) => `<li class="flag">${esc(r)}</li>`).join('')}</ul></section>` : ''}
+    <section class="cv-box"><h3>Currículo sob medida</h3>
+      ${j.description
+        ? `<details class="desc"><summary>Descrição da vaga salva (${j.description.length} caracteres)</summary><pre>${esc(j.description)}</pre></details>`
+        : `<p class="sub">Sem a descrição completa, o currículo é adaptado só pelo título. Busque no site ou cole o texto da vaga:</p>
+           <div class="row-start">${safeUrl(j.url) ? '<button class="btn btn-sm" id="fetch-desc">Buscar descrição no site</button>' : ''}</div>
+           <textarea id="desc-text" placeholder="Cole aqui a descrição da vaga…"></textarea>
+           <div class="row-end"><button class="btn btn-sm" id="save-desc">Salvar descrição</button></div>`}
+      <div class="row-start">
+        <button class="btn btn-primary" id="gen-cv"><span class="spinner"></span><span class="label">${j.resume ? 'Gerar de novo' : 'Gerar currículo para esta vaga'}</span></button>
+        ${j.resume?.pdf ? `<a class="btn" href="/api/jobs/${j.id}/resume.pdf?v=${encodeURIComponent(j.resume.at || '')}" target="_blank" rel="noopener">Abrir PDF ↗</a>` : ''}
+      </div>
+      ${j.resume ? `
+        <div class="sub" style="margin-top:8px">Gerado ${esc(ago(j.resume.at))} · <b>${esc(j.resume.headline)}</b></div>
+        ${j.resume.highlights?.length ? `<h4>O que foi destacado</h4><ul>${j.resume.highlights.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>` : ''}
+        ${j.resume.gaps?.length ? `<h4>Para estudar antes da entrevista</h4><ul>${j.resume.gaps.map((g) => `<li class="gap">${esc(g)}</li>`).join('')}</ul>` : ''}` : ''}
+    </section>
     <section><h3>Minhas notas</h3><textarea id="job-notes" placeholder="Contato do recrutador, data da entrevista, impressões…">${esc(j.notes || '')}</textarea>
       <div class="row-end"><button class="btn btn-sm" id="save-notes">Salvar notas</button></div></section>
     ${j.email ? `<section><h3>Origem</h3><div class="sub">${esc(j.email.subject)} · ${esc(j.email.from_addr)}</div></section>` : ''}
@@ -238,6 +261,41 @@ async function openJob(id) {
     toast('Notas salvas');
   };
   $('[data-close]', d).onclick = closeDrawer;
+
+  const saveDescription = async (body, btn) => {
+    btn.disabled = true;
+    const label = btn.textContent;
+    btn.textContent = 'Salvando e reavaliando…';
+    try {
+      await api(`/jobs/${j.id}/description`, { method: 'POST', body });
+      toast('Descrição salva e vaga reavaliada');
+      openJob(j.id);
+      VIEWS[current].load();
+    } catch (e) {
+      toast(e.message, true);
+      btn.disabled = false;
+      btn.textContent = label;
+    }
+  };
+  if ($('#fetch-desc', d)) $('#fetch-desc', d).onclick = (e) => saveDescription({ fetch: true }, e.currentTarget);
+  if ($('#save-desc', d)) $('#save-desc', d).onclick = (e) => saveDescription({ description: $('#desc-text', d).value }, e.currentTarget);
+
+  $('#gen-cv', d).onclick = async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.classList.add('loading');
+    $('.label', btn).textContent = 'Gerando (uns 30 segundos)…';
+    try {
+      await api(`/jobs/${j.id}/resume`, { method: 'POST' });
+      toast('Currículo gerado');
+      openJob(j.id);
+    } catch (err) {
+      toast(err.message, true);
+      btn.disabled = false;
+      btn.classList.remove('loading');
+      $('.label', btn).textContent = 'Tentar de novo';
+    }
+  };
 }
 function closeDrawer() { $('#drawer').hidden = true; $('#drawer-bg').hidden = true; }
 $('#drawer-bg').onclick = closeDrawer;
