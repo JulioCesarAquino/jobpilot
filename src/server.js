@@ -6,6 +6,9 @@ import { runSync, isRunning } from './pipeline.js';
 import { scoreJobs } from './triage.js';
 import { fetchJobDescription } from './jobpage.js';
 import { tailorResume, buildResumePdf, resumePdfPath, loadMaster } from './resume.js';
+import { generateKit, draftReply, generateStudy } from './assist.js';
+import { startAssistedApply, stopAssistedApply, fillerStatus } from './filler.js';
+import { saveReplyDraft } from './gmail.js';
 
 const app = express();
 app.use(express.json());
@@ -17,12 +20,13 @@ const PROFILE = PROFILE_PATH;
 
 const jobOut = (j) => {
   if (!j) return j;
-  const { resume_json: rj, ...rest } = j;
+  const { resume_json: rj, kit_json: kj, ...rest } = j;
   const r = parseJSON(rj, null);
   return {
     ...rest,
     reasons: parseJSON(j.reasons),
     red_flags: parseJSON(j.red_flags),
+    kit: kj ? { ...parseJSON(kj, {}), at: j.kit_at } : null,
     resume: r && { headline: r.headline, highlights: r.highlights, gaps: r.gaps, at: j.resume_at, pdf: existsSync(resumePdfPath(j.id)) },
   };
 };
@@ -153,6 +157,98 @@ app.get('/api/jobs/:id/resume.pdf', (req, res) => {
   res.sendFile(pdf);
 });
 
+// ---- Kit de candidatura e preenchimento assistido ---------------------------------
+const loadJob = (id) => db.prepare('SELECT * FROM jobs WHERE id = ?').get(id);
+
+async function ensureKit(job) {
+  if (job.kit_json) return parseJSON(job.kit_json, {});
+  const kit = await generateKit(job);
+  db.prepare(`UPDATE jobs SET kit_json = ?, kit_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`).run(JSON.stringify(kit), job.id);
+  addEvent(job.id, 'kit', 'Kit de candidatura gerado');
+  return kit;
+}
+
+app.post('/api/jobs/:id/kit', async (req, res) => {
+  const job = loadJob(req.params.id);
+  if (!job) return res.status(404).json({ error: 'Vaga não encontrada' });
+  try {
+    db.prepare('UPDATE jobs SET kit_json = NULL WHERE id = ?').run(job.id);
+    await ensureKit({ ...job, kit_json: null });
+    res.json(jobOut(loadJob(job.id)));
+  } catch (e) {
+    res.status(500).json({ error: `Não consegui gerar o kit: ${e.message}` });
+  }
+});
+
+app.post('/api/jobs/:id/apply', async (req, res) => {
+  const job = loadJob(req.params.id);
+  if (!job) return res.status(404).json({ error: 'Vaga não encontrada' });
+  try {
+    if (!existsSync(resumePdfPath(job.id))) {
+      const tailored = await tailorResume(job);
+      await buildResumePdf(job.id, tailored);
+      db.prepare(`UPDATE jobs SET resume_json = ?, resume_at = datetime('now') WHERE id = ?`).run(JSON.stringify(tailored), job.id);
+      addEvent(job.id, 'curriculo', 'Currículo sob medida gerado para o preenchimento');
+    }
+    const kit = await ensureKit(job);
+    res.json(await startAssistedApply({ job, kit, pdf: resumePdfPath(job.id) }));
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+app.get('/api/filler', (_req, res) => res.json(fillerStatus() || { active: false }));
+app.post('/api/filler/stop', async (_req, res) => { await stopAssistedApply(); res.json({ ok: true }); });
+
+// ---- Rascunhos de resposta ---------------------------------------------------------
+app.post('/api/emails/:id/draft', async (req, res) => {
+  const email = db.prepare('SELECT * FROM emails WHERE id = ?').get(req.params.id);
+  if (!email) return res.status(404).json({ error: 'E-mail não encontrado' });
+  try {
+    const body = await draftReply(email);
+    db.prepare('UPDATE emails SET reply_draft = ? WHERE id = ?').run(body, email.id);
+    res.json({ body });
+  } catch (e) {
+    res.status(500).json({ error: `Não consegui escrever a resposta: ${e.message}` });
+  }
+});
+
+app.post('/api/emails/:id/draft/save', async (req, res) => {
+  const email = db.prepare('SELECT * FROM emails WHERE id = ?').get(req.params.id);
+  if (!email) return res.status(404).json({ error: 'E-mail não encontrado' });
+  const body = String(req.body?.body || '').trim();
+  if (body.length < 10) return res.status(400).json({ error: 'A resposta está vazia' });
+  try {
+    const folder = await saveReplyDraft(email, body);
+    db.prepare(`UPDATE emails SET reply_draft = ?, draft_saved_at = datetime('now') WHERE id = ?`).run(body, email.id);
+    res.json({ ok: true, folder });
+  } catch (e) {
+    res.status(500).json({ error: `Não consegui salvar no Gmail: ${e.message}` });
+  }
+});
+
+// ---- Estudos ----------------------------------------------------------------------
+const studyOut = (r) => r && ({ ...r, content: parseJSON(r.content, {}) });
+async function newStudy() {
+  const ex = await generateStudy();
+  const r = db.prepare(`INSERT INTO study (day, topic, content) VALUES (date('now', 'localtime'), ?, ?) RETURNING *`).get(ex.topic, JSON.stringify(ex));
+  return studyOut(r);
+}
+
+app.get('/api/study', (_req, res) => res.json(db.prepare('SELECT * FROM study ORDER BY id DESC LIMIT 60').all().map(studyOut)));
+app.get('/api/study/today', async (_req, res) => {
+  const today = db.prepare(`SELECT * FROM study WHERE day = date('now', 'localtime') ORDER BY id DESC LIMIT 1`).get();
+  if (today) return res.json(studyOut(today));
+  try { res.json(await newStudy()); } catch (e) { res.status(500).json({ error: `Não consegui criar o exercício: ${e.message}` }); }
+});
+app.post('/api/study/new', async (_req, res) => {
+  try { res.json(await newStudy()); } catch (e) { res.status(500).json({ error: `Não consegui criar o exercício: ${e.message}` }); }
+});
+app.post('/api/study/:id/done', (req, res) => {
+  db.prepare(`UPDATE study SET done_at = CASE WHEN done_at IS NULL THEN datetime('now') END WHERE id = ?`).run(req.params.id);
+  res.json(studyOut(db.prepare('SELECT * FROM study WHERE id = ?').get(req.params.id)));
+});
+
 // ---- E-mails -------------------------------------------------------------
 app.get('/api/emails', (req, res) => {
   const { category, status, q } = req.query;
@@ -164,7 +260,7 @@ app.get('/api/emails', (req, res) => {
   }
   if (status) { where.push('status = ?'); params.push(String(status)); }
   if (q) { where.push('(subject LIKE ? OR from_name LIKE ? OR from_addr LIKE ?)'); const like = `%${q}%`; params.push(like, like, like); }
-  const rows = db.prepare(`SELECT id, from_name, from_addr, subject, date, category, summary, action, status, substr(body, 1, 2000) body
+  const rows = db.prepare(`SELECT id, from_name, from_addr, subject, date, category, summary, action, status, reply_draft, draft_saved_at, substr(body, 1, 2000) body
                            FROM emails WHERE ${where.join(' AND ')} ORDER BY date DESC LIMIT 300`).all(...params);
   res.json(rows);
 });

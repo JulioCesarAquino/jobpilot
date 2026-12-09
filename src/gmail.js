@@ -63,8 +63,8 @@ export async function fetchNewEmails(log) {
       if (!uids.length) return 0;
 
       const exists = db.prepare('SELECT 1 FROM emails WHERE gmail_id = ?');
-      const insert = db.prepare(`INSERT INTO emails (gmail_id, uid, from_name, from_addr, subject, date, body, links)
-                                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+      const insert = db.prepare(`INSERT INTO emails (gmail_id, uid, from_name, from_addr, subject, date, body, links, message_id, references_hdr)
+                                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
 
       // Primeiro só os IDs, para não baixar de novo o que já temos.
       const toFetch = [];
@@ -81,6 +81,7 @@ export async function fetchNewEmails(log) {
         insert.run(
           String(msg.emailId), msg.uid, from.name || '', (from.address || '').toLowerCase(),
           parsed.subject || '(sem assunto)', (parsed.date || new Date()).toISOString(), text, JSON.stringify(links),
+          parsed.messageId || null, [].concat(parsed.references || []).join(' ') || null,
         );
         inserted++;
       }
@@ -126,4 +127,56 @@ export async function applyLabels(log) {
     await imap.logout().catch(() => {});
   }
   return done;
+}
+
+// ---------------------------------------------------------------------------
+// Rascunhos: o robô só SALVA na pasta de rascunhos. Quem envia é você, pelo Gmail.
+// ---------------------------------------------------------------------------
+const encodeHeader = (s) => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, 'utf8').toString('base64')}?=`);
+
+export function buildMessage({ from, to, subject, body, inReplyTo, references }) {
+  const lines = [
+    `From: ${from}`,
+    `To: ${to}`,
+    `Subject: ${encodeHeader(subject)}`,
+    `Date: ${new Date().toUTCString()}`,
+    'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset=UTF-8',
+    'Content-Transfer-Encoding: base64',
+  ];
+  if (inReplyTo) lines.push(`In-Reply-To: ${inReplyTo}`);
+  if (references || inReplyTo) lines.push(`References: ${[references, inReplyTo].filter(Boolean).join(' ')}`);
+  const b64 = Buffer.from(body.replace(/\r?\n/g, '\r\n'), 'utf8').toString('base64').replace(/.{76}/g, '$&\r\n');
+  return `${lines.join('\r\n')}\r\n\r\n${b64}\r\n`;
+}
+
+/** Salva uma resposta como rascunho no Gmail, na mesma conversa do e-mail original. */
+export async function saveReplyDraft(email, body) {
+  const imap = client();
+  await imap.connect();
+  try {
+    let { message_id: msgId, references_hdr: refs } = email;
+    if (!msgId) {
+      // E-mails antigos no banco não guardaram o Message-ID: busca no Gmail.
+      const lock = await imap.getMailboxLock('INBOX');
+      try {
+        const msg = await imap.fetchOne(String(email.uid), { envelope: true }, { uid: true });
+        msgId = msg?.envelope?.messageId || null;
+      } finally {
+        lock.release();
+      }
+    }
+    const boxes = await imap.list();
+    const drafts = boxes.find((b) => b.specialUse === '\\Drafts')?.path || '[Gmail]/Drafts';
+    const subject = /^re:/i.test(email.subject || '') ? email.subject : `Re: ${email.subject || ''}`;
+    const raw = buildMessage({
+      from: process.env.GMAIL_USER,
+      to: email.from_name ? `${encodeHeader(email.from_name)} <${email.from_addr}>` : email.from_addr,
+      subject, body, inReplyTo: msgId, references: refs,
+    });
+    await imap.append(drafts, raw, ['\\Draft', '\\Seen']);
+    return drafts;
+  } finally {
+    await imap.logout().catch(() => {});
+  }
 }

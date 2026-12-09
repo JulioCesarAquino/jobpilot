@@ -14,6 +14,7 @@
     <a href="#jobs" data-view="jobs">Vagas <span class="pill" id="nav-jobs"></span></a>
     <a href="#board" data-view="board">Candidaturas</a>
     <a href="#emails" data-view="emails">E-mails <span class="pill pill-hot" id="nav-emails"></span></a>
+    <a href="#study" data-view="study">Estudos <span class="pill" id="nav-study"></span></a>
     <a href="#profile" data-view="profile">Meu perfil</a>
     <a href="#runs" data-view="runs">Execuções</a>
   </nav>
@@ -92,6 +93,14 @@
     <div class="chips" id="email-chips"></div>
     <ul class="mail-list" id="mail-list"></ul>
     <p class="empty" id="mail-empty" hidden>Nenhum e-mail nesta categoria.</p>
+  </section>
+
+  <!-- ESTUDOS -->
+  <section class="view" id="view-study" hidden>
+    <p class="hint">Um exercício por dia para resolver <b>sem IA</b>, escolhido pelo que as vagas estão pedindo. Faça num projeto vazio, como num teste técnico.</p>
+    <div id="study-today" class="card"></div>
+    <h2 style="margin:22px 0 10px">Histórico</h2>
+    <ul class="list card" id="study-history"></ul>
   </section>
 
   <!-- PERFIL -->

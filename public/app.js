@@ -63,6 +63,7 @@ const VIEWS = {
   jobs: { title: 'Vagas', load: loadJobs },
   board: { title: 'Candidaturas', load: loadBoard },
   emails: { title: 'E-mails', load: loadEmails },
+  study: { title: 'Estudos', load: loadStudy },
   profile: { title: 'Meu perfil', load: loadProfile },
   runs: { title: 'Execuções', load: loadRuns },
 };
@@ -244,6 +245,21 @@ async function openJob(id) {
         ${j.resume.highlights?.length ? `<h4>O que foi destacado</h4><ul>${j.resume.highlights.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>` : ''}
         ${j.resume.gaps?.length ? `<h4>Para estudar antes da entrevista</h4><ul>${j.resume.gaps.map((g) => `<li class="gap">${esc(g)}</li>`).join('')}</ul>` : ''}` : ''}
     </section>
+    <section class="cv-box"><h3>Candidatura</h3>
+      <div class="row-start">
+        <button class="btn" id="gen-kit"><span class="spinner"></span><span class="label">${j.kit ? 'Gerar kit de novo' : 'Gerar kit (carta e respostas)'}</span></button>
+        ${safeUrl(j.url) && !/linkedin\.com/i.test(j.url)
+          ? '<button class="btn btn-primary" id="apply"><span class="spinner"></span><span class="label">Preencher no navegador</span></button>'
+          : ''}
+      </div>
+      ${safeUrl(j.url) && /linkedin\.com/i.test(j.url) ? '<p class="sub">Vaga do LinkedIn: use o PDF e o kit e envie pelo Easy Apply. O preenchimento automático lá arrisca bloquear sua conta.</p>' : ''}
+      <div id="filler-box"></div>
+      ${j.kit ? `
+        <h4>Apresentação curta</h4>${copyBlock(j.kit.pitch)}
+        <h4>Pretensão salarial</h4>${copyBlock(j.kit.salary)}
+        <h4>Carta de apresentação</h4>${copyBlock(j.kit.cover_letter)}
+        ${(j.kit.answers || []).map((a) => `<h4>${esc(a.question)}</h4>${copyBlock(a.answer)}`).join('')}` : ''}
+    </section>
     <section><h3>Minhas notas</h3><textarea id="job-notes" placeholder="Contato do recrutador, data da entrevista, impressões…">${esc(j.notes || '')}</textarea>
       <div class="row-end"><button class="btn btn-sm" id="save-notes">Salvar notas</button></div></section>
     ${j.email ? `<section><h3>Origem</h3><div class="sub">${esc(j.email.subject)} · ${esc(j.email.from_addr)}</div></section>` : ''}
@@ -280,6 +296,19 @@ async function openJob(id) {
   if ($('#fetch-desc', d)) $('#fetch-desc', d).onclick = (e) => saveDescription({ fetch: true }, e.currentTarget);
   if ($('#save-desc', d)) $('#save-desc', d).onclick = (e) => saveDescription({ description: $('#desc-text', d).value }, e.currentTarget);
 
+  bindCopy(d);
+  $('#gen-kit', d).onclick = (e) => busyAction(e.currentTarget, 'Escrevendo o kit…', async () => {
+    await api(`/jobs/${j.id}/kit`, { method: 'POST' });
+    toast('Kit de candidatura pronto');
+    openJob(j.id);
+  });
+  if ($('#apply', d)) $('#apply', d).onclick = (e) => busyAction(e.currentTarget, 'Preparando currículo e kit…', async () => {
+    await api(`/jobs/${j.id}/apply`, { method: 'POST' });
+    toast('Navegador aberto: acompanhe na janela do Chrome');
+    watchFiller(j.id);
+  });
+  watchFiller(j.id);
+
   $('#gen-cv', d).onclick = async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;
@@ -297,6 +326,53 @@ async function openJob(id) {
     }
   };
 }
+// Bloco de texto com botão "Copiar".
+const copyBlock = (text) => `<div class="copy"><pre>${esc(text)}</pre><button class="btn btn-sm" data-copy>Copiar</button></div>`;
+function bindCopy(root) {
+  $$('[data-copy]', root).forEach((b) => b.onclick = async () => {
+    await navigator.clipboard.writeText(b.previousElementSibling.textContent).catch(() => {});
+    b.textContent = 'Copiado ✓';
+    setTimeout(() => { b.textContent = 'Copiar'; }, 1500);
+  });
+}
+
+async function busyAction(btn, label, fn) {
+  const old = $('.label', btn)?.textContent;
+  btn.disabled = true;
+  btn.classList.add('loading');
+  if ($('.label', btn)) $('.label', btn).textContent = label;
+  try { await fn(); } catch (e) { toast(e.message, true); } finally {
+    btn.disabled = false;
+    btn.classList.remove('loading');
+    if ($('.label', btn) && old) $('.label', btn).textContent = old;
+  }
+}
+
+// Acompanha o preenchimento assistido enquanto a gaveta da vaga está aberta.
+let fillerTimer;
+async function watchFiller(jobId) {
+  clearInterval(fillerTimer);
+  const render = async () => {
+    const box = $('#filler-box');
+    if (!box || $('#drawer').hidden) { clearInterval(fillerTimer); return; }
+    const st = await api('/filler').catch(() => null);
+    if (!st || !st.jobId || st.jobId !== Number(jobId)) {
+      box.innerHTML = st?.jobId ? `<p class="sub">Há um preenchimento aberto para outra vaga.</p>` : '';
+      return;
+    }
+    box.innerHTML = `<div class="filler">
+      <div><b>Preenchendo no navegador</b> · ${st.filled} campos preenchidos · ${st.skipped} deixados para você</div>
+      <p class="sub">Confira tudo na janela do Chrome, complete o que faltou e clique você em avançar/enviar. Eu nunca envio sozinho.</p>
+      <pre>${esc(st.log.join('\n'))}</pre>
+      <div class="row-start"><button class="btn btn-sm" id="mark-applied">Enviei: marcar como aplicada</button><button class="btn btn-sm btn-ghost" id="stop-filler">Fechar navegador</button></div>
+    </div>`;
+    $('#mark-applied', box).onclick = async () => { await setJobStatus(jobId, 'aplicada'); openJob(jobId); };
+    $('#stop-filler', box).onclick = async () => { await api('/filler/stop', { method: 'POST' }); render(); };
+  };
+  await render();
+  fillerTimer = setInterval(render, 3000);
+}
+
 function closeDrawer() { $('#drawer').hidden = true; $('#drawer-bg').hidden = true; }
 $('#drawer-bg').onclick = closeDrawer;
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
@@ -372,6 +448,18 @@ async function loadEmails() {
     <div class="mail-body">
       ${m.action ? `<div class="action">👉 ${esc(m.action)}</div>` : ''}
       <pre>${esc(m.body)}</pre>
+      ${['recrutador', 'entrevista', 'candidatura'].includes(m.category) ? `
+        <div class="reply">
+          <div class="row-start" style="margin-top:0">
+            <button class="btn btn-sm" data-gen-reply><span class="spinner"></span><span class="label">${m.reply_draft ? 'Escrever de novo' : '✍ Escrever resposta'}</span></button>
+            ${m.draft_saved_at ? `<span class="sub">Salvo nos rascunhos do Gmail ${esc(ago(m.draft_saved_at))}</span>` : ''}
+          </div>
+          <div data-reply-area ${m.reply_draft ? '' : 'hidden'}>
+            <textarea data-reply-text>${esc(m.reply_draft || '')}</textarea>
+            <p class="sub">Revise e troque o que estiver entre [colchetes]. O rascunho vai para o Gmail; quem envia é você.</p>
+            <button class="btn btn-sm btn-primary" data-save-reply><span class="spinner"></span><span class="label">Salvar nos rascunhos do Gmail</span></button>
+          </div>
+        </div>` : ''}
       <div class="row-end" style="justify-content:flex-start">
         <a class="btn btn-sm" href="https://mail.google.com/mail/u/0/#search/${encodeURIComponent(`from:${m.from_addr} subject:"${m.subject}"`)}" target="_blank" rel="noopener noreferrer">Abrir no Gmail ↗</a>
         <button class="btn btn-sm" data-st="respondido">Marcar respondido</button>
@@ -396,12 +484,67 @@ async function loadEmails() {
       toast(b.dataset.st === 'arquivado' ? 'E-mail arquivado no painel' : 'Marcado como respondido');
       if (b.dataset.st === 'arquivado') li.remove();
     });
+    const gen = $('[data-gen-reply]', li);
+    if (gen) {
+      gen.onclick = () => busyAction(gen, 'Escrevendo…', async () => {
+        const { body } = await api(`/emails/${li.dataset.id}/draft`, { method: 'POST' });
+        $('[data-reply-text]', li).value = body;
+        $('[data-reply-area]', li).hidden = false;
+      });
+      const save = $('[data-save-reply]', li);
+      save.onclick = () => busyAction(save, 'Salvando…', async () => {
+        await api(`/emails/${li.dataset.id}/draft/save`, { method: 'POST', body: { body: $('[data-reply-text]', li).value } });
+        toast('Rascunho salvo no Gmail. Abra o Gmail para revisar e enviar.');
+      });
+    }
     $('[data-cat]', li).onchange = async (e) => {
       await api(`/emails/${li.dataset.id}`, { method: 'PATCH', body: { category: e.target.value } });
       toast('Categoria corrigida');
       loadEmails();
     };
   });
+}
+
+// ---------------------------------------------------------------------------
+// Estudos
+// ---------------------------------------------------------------------------
+const listItems = (arr) => `<ul>${(arr || []).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
+
+function renderStudy(st) {
+  const c = st.content;
+  $('#study-today').innerHTML = `
+    <div class="card-head"><h2>${st.day === new Date().toLocaleDateString('sv') ? 'Exercício de hoje' : 'Exercício de ' + esc(st.day.split('-').reverse().join('/'))}</h2>
+      <span class="tag">~${esc(c.minutes)} min</span></div>
+    <h3 class="study-topic">${esc(c.topic)}</h3>
+    <p class="sub">${esc(c.why)}</p>
+    <h4>Enunciado</h4><pre class="study-pre">${esc(c.exercise)}</pre>
+    <h4>Passos sugeridos</h4>${listItems(c.steps)}
+    <h4>Como conferir se acertou</h4>${listItems(c.checks)}
+    <details><summary>Dicas (abra só se travar)</summary>${listItems(c.hints)}</details>
+    <h4>Para responder em voz alta</h4>${listItems(c.interview_questions)}
+    <div class="row-start" style="margin-top:14px">
+      <button class="btn btn-primary" id="study-done" ${st.done_at ? 'disabled' : ''}>${st.done_at ? 'Concluído ✓' : 'Marcar como concluído'}</button>
+      <button class="btn" id="study-new"><span class="spinner"></span><span class="label">Quero outro exercício</span></button>
+    </div>`;
+  $('#study-done').onclick = async () => { await api(`/study/${st.id}/done`, { method: 'POST' }); toast('Boa! Mais um dia de treino.'); loadStudy(); };
+  $('#study-new').onclick = (e) => busyAction(e.currentTarget, 'Criando…', async () => { renderStudy(await api('/study/new', { method: 'POST' })); loadStudyHistory(); });
+}
+
+async function loadStudyHistory() {
+  const all = await api('/study');
+  $('#study-history').innerHTML = all.length ? all.map((st) => `<li data-id="${st.id}">
+      <span class="tag">${esc(st.day.split('-').reverse().join('/'))}</span>
+      <div class="grow"><div class="t">${esc(st.topic)}</div></div>
+      <span class="s">${st.done_at ? '✓ concluído' : 'pendente'}</span></li>`).join('') : '<li class="empty" style="cursor:default">Nenhum exercício ainda.</li>';
+  $$('#study-history [data-id]').forEach((li) => li.onclick = () => renderStudy(all.find((x) => String(x.id) === li.dataset.id)));
+  const streak = all.filter((x) => x.done_at).length;
+  $('#nav-study').textContent = streak || '';
+}
+
+async function loadStudy() {
+  $('#study-today').innerHTML = '<p class="sub">Preparando o exercício de hoje (uns 30 segundos na primeira vez do dia)…</p>';
+  try { renderStudy(await api('/study/today')); } catch (e) { $('#study-today').innerHTML = `<p class="flag">${esc(e.message)}</p>`; }
+  loadStudyHistory();
 }
 
 // ---------------------------------------------------------------------------

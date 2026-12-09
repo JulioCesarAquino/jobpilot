@@ -167,7 +167,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 .mail-body { padding: 4px 14px 14px 36px; display: none; }
 .mail.open .mail-body { display: block; }
 .mail-body .action { background: rgba(255,123,84,.1); border: 1px solid rgba(255,123,84,.35); border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; }
-.mail-body pre { white-space: pre-wrap; font: 13px/1.5 inherit; color: var(--muted); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px; max-height: 320px; overflow: auto; margin: 0 0 10px; }
+.mail-body pre { white-space: pre-wrap; font-size: 13px; line-height: 1.5; font-family: inherit; color: var(--muted); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px; max-height: 320px; overflow: auto; margin: 0 0 10px; }
 
 /* ---- profile ---- */
 #profile-text { width: 100%; min-height: 62vh; font: 13px/1.6 "JetBrains Mono", "Ubuntu Mono", monospace; resize: vertical; }
@@ -223,4 +223,18 @@ dialog label { display: flex; flex-direction: column; gap: 4px; font-size: 13px;
 .cv-box h4 { font-size: 12px; color: var(--muted); margin: 12px 0 4px; font-weight: 600; }
 .cv-box .gap { color: var(--mid); }
 .desc summary { cursor: pointer; color: var(--muted); font-size: 13px; }
-.desc pre { white-space: pre-wrap; font: 12px/1.5 inherit; color: var(--muted); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px; max-height: 260px; overflow: auto; }
+.desc pre { white-space: pre-wrap; font-size: 12px; line-height: 1.5; font-family: inherit; color: var(--muted); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px; max-height: 260px; overflow: auto; }
+
+/* ---- kit / preenchimento / rascunhos / estudos ---- */
+.copy { position: relative; }
+.copy pre { white-space: pre-wrap; font-size: 13px; line-height: 1.5; font-family: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 70px 10px 10px; margin: 0; color: var(--text); }
+.copy .btn { position: absolute; top: 6px; right: 6px; }
+.filler { background: rgba(124,140,255,.08); border: 1px solid rgba(124,140,255,.4); border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
+.filler pre { white-space: pre-wrap; font-size: 12px; color: var(--muted); max-height: 180px; overflow: auto; margin: 6px 0; }
+.reply { border-top: 1px dashed var(--line); padding-top: 10px; margin-top: 4px; }
+.reply textarea { width: 100%; min-height: 170px; margin-top: 6px; }
+.study-topic { font-size: 18px; margin: 4px 0 6px; }
+.study-pre { white-space: pre-wrap; font-size: 13.5px; line-height: 1.6; font-family: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+#view-study h4 { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .3px; margin: 16px 0 6px; }
+#view-study ul { margin: 0; padding-left: 18px; }
+#view-study details summary { cursor: pointer; color: var(--accent); margin-top: 14px; }

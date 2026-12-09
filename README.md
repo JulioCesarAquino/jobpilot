@@ -25,6 +25,24 @@ npm run sync       # roda uma sincronização só, pelo terminal
 npm run demo       # painel com dados de exemplo (banco separado: data/demo.db)
 ```
 
+## O que ele faz por vaga
+
+Na gaveta de cada vaga do painel:
+
+- **Descrição:** busca no site da vaga (ou você cola) e a vaga é reavaliada com o texto completo.
+- **Currículo sob medida:** o Claude escolhe e reordena os itens do currículo-mestre (`resume.json`, fora do git;
+  veja `resume.example.json`). O código descarta qualquer item, projeto ou competência que não exista no mestre.
+  Gera o PDF e mostra o que foi destacado e o que estudar antes da entrevista.
+- **Kit de candidatura:** apresentação curta, pretensão salarial, carta e respostas para as perguntas comuns, com botão de copiar.
+- **Preencher no navegador:** abre o Chrome (com perfil próprio em `data/browser-profile`, onde você faz login uma vez),
+  preenche os campos que reconhece e anexa o currículo. Não preenche CPF, data de nascimento, endereço nem senha,
+  não marca termos de aceite e **nunca clica em enviar**. Desativado para links do LinkedIn.
+
+Na aba **E-mails**, para recrutadores e entrevistas: **Escrever resposta** gera um rascunho, que você revisa e salva
+nos **rascunhos do Gmail**. Quem envia é você.
+
+Na aba **Estudos**: um exercício por dia para fazer sem IA, escolhido pelo que as vagas e as lacunas dos currículos pedem.
+
 ## Como funciona
 
 ```
