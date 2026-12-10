@@ -154,7 +154,8 @@ app.get('/api/jobs/:id/resume.pdf', (req, res) => {
   const company = (job.company || 'vaga').replace(/[^\p{L}\p{N} ]/gu, '').trim();
   res.type('application/pdf');
   res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(`Curriculo - ${name} - ${company}.pdf`)}`);
-  res.sendFile(pdf);
+  // Em produção o arquivo fica em ~/.local/share/jobpilot: sem isso, o `send` trata ".local" como dotfile e devolve 404.
+  res.sendFile(pdf, { dotfiles: 'allow' });
 });
 
 // ---- Kit de candidatura e preenchimento assistido ---------------------------------
