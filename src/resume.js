@@ -20,6 +20,8 @@ export function loadMaster() {
 const MAX_BULLETS_CURRENT = 4;
 const MAX_BULLETS_OTHER = 2;
 const MAX_PROJECTS = 3;
+// A partir desta posição, as experiências (as mais antigas) saem em uma linha só, sem itens.
+const COMPACT_FROM = 2;
 
 const strip = (s) => String(s || '').replace(/<[^>]+>/g, '');
 
@@ -30,7 +32,7 @@ const schema = {
   type: 'object',
   properties: {
     headline: { type: 'string', description: 'Formato "Cargo · tec · tec · tec": o cargo e no máximo 4 tecnologias que estão nas competências. Até 75 caracteres.' },
-    summary: { type: 'string', description: '2 a 3 frases curtas (até 380 caracteres), em primeira pessoa implícita, usando SÓ fatos do currículo-mestre.' },
+    summary: { type: 'string', description: '2 a 3 frases curtas (até 300 caracteres), em primeira pessoa implícita, usando SÓ fatos do currículo-mestre.' },
     experience: {
       type: 'array',
       description: 'Uma entrada por experiência do mestre, na mesma ordem cronológica.',
@@ -66,6 +68,18 @@ function shortHeadline(h) {
   return parts.slice(0, 5).join(' · ');
 }
 
+/** Resumo de no máximo ~360 caracteres: corta em frases inteiras. */
+function shortSummary(text, max = 360) {
+  // Fim de frase = pontuação seguida de espaço e maiúscula (não corta "Node.js" nem "5.8").
+  const sentences = String(text).match(/[\s\S]*?[.!?](?=\s+[A-ZÀ-Ú]|\s*$)\s*/g) || [text];
+  let out = '';
+  for (const s of sentences) {
+    if (out && (out + s).length > max) break;
+    out += s;
+  }
+  return out.trim();
+}
+
 /** Mantém só o que existe no mestre: o Claude não consegue inventar item, projeto ou competência. */
 function validate(master, t) {
   const expOut = master.experience.map((exp, idx) => {
@@ -89,7 +103,7 @@ function validate(master, t) {
   return {
     ...master,
     headline: shortHeadline(t.headline) || master.headline,
-    summary: t.summary?.trim() || master.summary,
+    summary: shortSummary(t.summary?.trim() || master.summary),
     experience: expOut,
     projects: projOut,
     skills: skillsOut,
@@ -107,7 +121,8 @@ REGRAS (obrigatórias):
 - Você só pode ESCOLHER e REORDENAR os itens existentes (pelos IDs) e reescrever o título e o resumo.
 - No resumo, use somente os "facts", o "summary" e os itens do mestre. Pode trocar a ordem e a ênfase, nunca acrescentar fatos.
 - O currículo precisa caber em UMA página A4: seja objetivo. Escolha só os itens que mais conversam com a vaga, do mais relevante ao menos.
-- Experiência atual: até ${MAX_BULLETS_CURRENT} itens. Demais experiências: até ${MAX_BULLETS_OTHER}. Projetos: de 2 a ${MAX_PROJECTS}. Resumo: 2 a 3 frases curtas.
+- Experiência atual: até ${MAX_BULLETS_CURRENT} itens. Segunda experiência: até ${MAX_BULLETS_OTHER}. As mais antigas saem numa linha só, com o primeiro item escolhido. Projetos: de 2 a ${MAX_PROJECTS}. Resumo: 2 a 3 frases curtas (até 300 caracteres).
+- No PDF, cada item aparece pela versão curta ("short") quando ela existe; o texto completo serve só para você entender o item.
 - Nas competências, deixe de fora o que não tem relação com a vaga.
 - Mantenha todas as experiências (são a trajetória dele), mesmo as antigas com um item só.
 - Escreva em português do Brasil, tom profissional e direto.
@@ -137,10 +152,9 @@ const rich = (s) => esc(s).replace(/&lt;(\/?)b&gt;/g, '<$1b>');
 /** Níveis de compactação, do mais folgado ao mais apertado, para caber em uma página. */
 const DENSITY = [
   '',
-  'body{font-size:9.2pt;line-height:1.36} h2{margin:9px 0 4px} .job{margin-bottom:6px} li{margin-bottom:1.5px}',
-  '@page{margin:11mm 13mm} body{font-size:8.9pt;line-height:1.3} header{padding-bottom:5px;margin-bottom:6px} h1{font-size:19pt} h2{margin:7px 0 3px} .job{margin-bottom:5px} li{margin-bottom:1px}',
-  '@page{margin:9mm 11mm} body{font-size:8.5pt;line-height:1.26} header{padding-bottom:4px;margin-bottom:5px} h1{font-size:18pt} .role{margin:2px 0 3px} h2{margin:6px 0 3px} .job{margin-bottom:4px} li{margin-bottom:.5px} .proj{margin-bottom:2px}',
-];
+  'body{line-height:1.36} h2{margin:9px 0 4px} .job{margin-bottom:6px} li{margin-bottom:1.5px}',
+  '@page{margin:11mm 13mm} body{font-size:10pt;line-height:1.32} header{padding-bottom:5px;margin-bottom:6px} h2{margin:7px 0 3px} .job{margin-bottom:5px} li{margin-bottom:1px}',
+]
 
 export function renderHtml(r, density = 0) {
   const job = (e) => `
@@ -150,7 +164,15 @@ export function renderHtml(r, density = 0) {
     <div class="job-date">${esc(e.period)}</div>
   </div>
   ${e.context ? `<div class="job-ctx">${esc(e.context)}</div>` : ''}
-  <ul>${e.bullets.map((b) => `<li>${rich(b.text)}</li>`).join('')}</ul>
+  <ul>${e.bullets.map((b) => `<li>${rich(b.short || b.text)}</li>`).join('')}</ul>
+</div>`;
+  // Experiências antigas: cargo, empresa e uma frase, numa linha só.
+  const compact = (e) => `
+<div class="job compact">
+  <div class="job-head">
+    <div><span class="job-title">${esc(e.title)}</span> <span class="job-org">— ${esc(e.company)}</span>${e.bullets[0] ? `: ${rich(e.bullets[0].short || e.bullets[0].text)}` : ''}</div>
+    <div class="job-date">${esc(e.period)}</div>
+  </div>
 </div>`;
 
   return `<!DOCTYPE html>
@@ -158,21 +180,22 @@ export function renderHtml(r, density = 0) {
 <style>
   @page { size: A4; margin: 14mm 15mm; }
   * { box-sizing: border-box; }
-  body { margin: 0; color: #1d2430; font-family: "Ubuntu", "Liberation Sans", "Helvetica Neue", Arial, sans-serif; font-size: 9.6pt; line-height: 1.42; }
+  body { margin: 0; color: #1d2430; font-family: "Ubuntu", "Liberation Sans", "Helvetica Neue", Arial, sans-serif; font-size: 10.3pt; line-height: 1.42; }
   .page { max-width: 180mm; margin: 0 auto; }
   header { border-bottom: 2px solid #1f4e79; padding-bottom: 7px; margin-bottom: 9px; }
   h1 { font-size: 21pt; letter-spacing: .5px; margin: 0; line-height: 1.1; }
   .role { font-size: 11pt; color: #1f4e79; font-weight: 700; margin: 3px 0 5px; }
-  .contact { font-size: 8.9pt; color: #3c4655; }
+  .contact { font-size: 9pt; color: #3c4655; display: flex; flex-wrap: wrap; row-gap: 1px; }
+  .contact span { white-space: nowrap; }
   .contact span + span::before { content: "·"; margin: 0 6px; color: #9aa3ae; }
-  .avail { margin-top: 4px; font-size: 8.9pt; font-weight: 600; }
-  h2 { font-size: 10pt; text-transform: uppercase; letter-spacing: .3px; color: #1f4e79; margin: 11px 0 5px; padding-bottom: 2px; border-bottom: 1px solid #d5dbe3; }
+  .avail { margin-top: 4px; font-size: 9.4pt; font-weight: 600; }
+  h2 { font-size: 10.6pt; text-transform: uppercase; letter-spacing: .3px; color: #1f4e79; margin: 11px 0 5px; padding-bottom: 2px; border-bottom: 1px solid #d5dbe3; }
   p { margin: 0 0 4px; }
   .job { margin-bottom: 8px; break-inside: avoid-page; }
   .job-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
-  .job-title { font-weight: 700; font-size: 10pt; }
+  .job-title { font-weight: 700; font-size: 10.6pt; }
   .job-org, .job-date { color: #3c4655; }
-  .job-date { white-space: nowrap; font-size: 8.9pt; }
+  .job-date { white-space: nowrap; font-size: 9.4pt; }
   .job-ctx { color: #4a5566; font-style: italic; margin: 1px 0 3px; }
   ul { margin: 2px 0 0; padding-left: 15px; }
   li { margin-bottom: 2.5px; }
@@ -181,7 +204,9 @@ export function renderHtml(r, density = 0) {
   .skills dt { font-weight: 700; }
   .skills dd { margin: 0; }
   .proj { margin-bottom: 4px; }
-  .tech { color: #4a5566; font-size: 8.8pt; }
+  .tech { color: #4a5566; font-size: 9.4pt; }
+  .job.compact { margin-bottom: 3px; }
+  .job.compact .job-title { font-size: inherit; }
   ${DENSITY[density] || ''}
 </style></head>
 <body><div class="page">
@@ -194,7 +219,7 @@ export function renderHtml(r, density = 0) {
 <h2>Resumo</h2>
 <p>${esc(r.summary)}</p>
 <h2>Experiência profissional</h2>
-${r.experience.map(job).join('')}
+${r.experience.map((e, i) => (i >= COMPACT_FROM ? compact(e) : job(e))).join('')}
 <h2>Projetos próprios</h2>
 ${r.projects.map((p) => `<div class="proj"><b>${esc(p.name)}</b>${p.url ? ` — ${esc(p.url)}` : ''} — ${esc(p.text)} <span class="tech">${esc(p.tech)}</span></div>`).join('')}
 <h2>Competências técnicas</h2>
@@ -239,12 +264,13 @@ export function resumePdfPath(jobId) {
 
 const pageCount = (pdf) => (readFileSync(pdf).toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;
 
-/** Tira o item menos relevante: o último da experiência com mais itens, depois o último projeto. */
+/** Tira o item menos relevante, nesta ordem: 3º projeto, 4º item da experiência atual, itens extras da 2ª, 2º projeto, 3º item da atual. */
 function trimOne(r) {
-  const exp = r.experience.reduce((a, e) => (e.bullets.length > (a?.bullets.length || 1) ? e : a), null);
-  if (exp) return { ...r, experience: r.experience.map((e) => (e === exp ? { ...e, bullets: e.bullets.slice(0, -1) } : e)) };
-  if (r.projects.length > 1) return { ...r, projects: r.projects.slice(0, -1) };
-  return null;
+  const bullets = (idx, keep) => r.experience[idx]?.bullets.length > keep && {
+    ...r, experience: r.experience.map((e, i) => (i === idx ? { ...e, bullets: e.bullets.slice(0, -1) } : e)),
+  };
+  const projects = (keep) => r.projects.length > keep && { ...r, projects: r.projects.slice(0, -1) };
+  return projects(2) || bullets(0, 3) || bullets(1, 1) || projects(1) || bullets(0, 2) || null;
 }
 
 /** Gera o PDF em uma página: primeiro compacta o layout, depois corta os itens menos relevantes. */
