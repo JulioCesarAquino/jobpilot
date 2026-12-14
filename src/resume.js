@@ -16,6 +16,11 @@ export function loadMaster() {
   return JSON.parse(readFileSync(file, 'utf8'));
 }
 
+// O currículo precisa caber em uma página A4: limites do que o Claude pode escolher.
+const MAX_BULLETS_CURRENT = 4;
+const MAX_BULLETS_OTHER = 2;
+const MAX_PROJECTS = 3;
+
 const strip = (s) => String(s || '').replace(/<[^>]+>/g, '');
 
 // ---------------------------------------------------------------------------
@@ -25,7 +30,7 @@ const schema = {
   type: 'object',
   properties: {
     headline: { type: 'string', description: 'Formato "Cargo · tec · tec · tec": o cargo e no máximo 4 tecnologias que estão nas competências. Até 75 caracteres.' },
-    summary: { type: 'string', description: '3 a 4 frases, em primeira pessoa implícita, usando SÓ fatos do currículo-mestre.' },
+    summary: { type: 'string', description: '2 a 3 frases curtas (até 380 caracteres), em primeira pessoa implícita, usando SÓ fatos do currículo-mestre.' },
     experience: {
       type: 'array',
       description: 'Uma entrada por experiência do mestre, na mesma ordem cronológica.',
@@ -33,12 +38,12 @@ const schema = {
         type: 'object',
         properties: {
           id: { type: 'string' },
-          bullet_ids: { type: 'array', items: { type: 'string' }, description: 'IDs dos itens a mostrar, do mais relevante para a vaga ao menos relevante.' },
+          bullet_ids: { type: 'array', items: { type: 'string' }, description: `IDs dos itens a mostrar, do mais relevante para a vaga ao menos relevante. Experiência atual: até ${MAX_BULLETS_CURRENT}. As demais: até ${MAX_BULLETS_OTHER}.` },
         },
         required: ['id', 'bullet_ids'],
       },
     },
-    project_ids: { type: 'array', items: { type: 'string' }, description: 'De 2 a 4 projetos, do mais relevante ao menos.' },
+    project_ids: { type: 'array', items: { type: 'string' }, description: `De 2 a ${MAX_PROJECTS} projetos, do mais relevante ao menos.` },
     skills: {
       type: 'array',
       items: {
@@ -63,17 +68,17 @@ function shortHeadline(h) {
 
 /** Mantém só o que existe no mestre: o Claude não consegue inventar item, projeto ou competência. */
 function validate(master, t) {
-  const expOut = master.experience.map((exp) => {
+  const expOut = master.experience.map((exp, idx) => {
     const pick = t.experience.find((e) => e.id === exp.id);
     const known = new Map(exp.bullets.map((b) => [b.id, b]));
     let bullets = (pick?.bullet_ids || []).filter((id, i, a) => known.has(id) && a.indexOf(id) === i).map((id) => known.get(id));
     if (!bullets.length) bullets = exp.bullets;
-    return { ...exp, bullets };
+    return { ...exp, bullets: bullets.slice(0, idx === 0 ? MAX_BULLETS_CURRENT : MAX_BULLETS_OTHER) };
   });
 
   const projects = new Map(master.projects.map((p) => [p.id, p]));
-  let projOut = t.project_ids.filter((id, i, a) => projects.has(id) && a.indexOf(id) === i).map((id) => projects.get(id)).slice(0, 4);
-  if (projOut.length < 2) projOut = master.projects.slice(0, 4);
+  let projOut = t.project_ids.filter((id, i, a) => projects.has(id) && a.indexOf(id) === i).map((id) => projects.get(id)).slice(0, MAX_PROJECTS);
+  if (projOut.length < 2) projOut = master.projects.slice(0, MAX_PROJECTS);
 
   const skillsOut = master.skills.map((g) => {
     const pick = t.skills.find((s) => s.group === g.group);
@@ -101,7 +106,9 @@ REGRAS (obrigatórias):
 - NUNCA invente experiência, tecnologia, número, cargo, empresa ou resultado. Use apenas o que está no currículo-mestre.
 - Você só pode ESCOLHER e REORDENAR os itens existentes (pelos IDs) e reescrever o título e o resumo.
 - No resumo, use somente os "facts", o "summary" e os itens do mestre. Pode trocar a ordem e a ênfase, nunca acrescentar fatos.
-- Coloque primeiro o que a vaga mais pede. Itens pouco relevantes podem ficar no fim; omita um item só se ele não ajudar em nada.
+- O currículo precisa caber em UMA página A4: seja objetivo. Escolha só os itens que mais conversam com a vaga, do mais relevante ao menos.
+- Experiência atual: até ${MAX_BULLETS_CURRENT} itens. Demais experiências: até ${MAX_BULLETS_OTHER}. Projetos: de 2 a ${MAX_PROJECTS}. Resumo: 2 a 3 frases curtas.
+- Nas competências, deixe de fora o que não tem relação com a vaga.
 - Mantenha todas as experiências (são a trajetória dele), mesmo as antigas com um item só.
 - Escreva em português do Brasil, tom profissional e direto.
 - Em "gaps", seja honesto: liste o que a vaga pede e o candidato não demonstra, para ele estudar antes da entrevista.
@@ -127,7 +134,15 @@ ${JSON.stringify(master, null, 1)}`;
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const rich = (s) => esc(s).replace(/&lt;(\/?)b&gt;/g, '<$1b>');
 
-export function renderHtml(r) {
+/** Níveis de compactação, do mais folgado ao mais apertado, para caber em uma página. */
+const DENSITY = [
+  '',
+  'body{font-size:9.2pt;line-height:1.36} h2{margin:9px 0 4px} .job{margin-bottom:6px} li{margin-bottom:1.5px}',
+  '@page{margin:11mm 13mm} body{font-size:8.9pt;line-height:1.3} header{padding-bottom:5px;margin-bottom:6px} h1{font-size:19pt} h2{margin:7px 0 3px} .job{margin-bottom:5px} li{margin-bottom:1px}',
+  '@page{margin:9mm 11mm} body{font-size:8.5pt;line-height:1.26} header{padding-bottom:4px;margin-bottom:5px} h1{font-size:18pt} .role{margin:2px 0 3px} h2{margin:6px 0 3px} .job{margin-bottom:4px} li{margin-bottom:.5px} .proj{margin-bottom:2px}',
+];
+
+export function renderHtml(r, density = 0) {
   const job = (e) => `
 <div class="job">
   <div class="job-head">
@@ -167,6 +182,7 @@ export function renderHtml(r) {
   .skills dd { margin: 0; }
   .proj { margin-bottom: 4px; }
   .tech { color: #4a5566; font-size: 8.8pt; }
+  ${DENSITY[density] || ''}
 </style></head>
 <body><div class="page">
 <header>
@@ -221,10 +237,28 @@ export function resumePdfPath(jobId) {
   return join(OUT_DIR, `curriculo-vaga-${jobId}.pdf`);
 }
 
+const pageCount = (pdf) => (readFileSync(pdf).toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;
+
+/** Tira o item menos relevante: o último da experiência com mais itens, depois o último projeto. */
+function trimOne(r) {
+  const exp = r.experience.reduce((a, e) => (e.bullets.length > (a?.bullets.length || 1) ? e : a), null);
+  if (exp) return { ...r, experience: r.experience.map((e) => (e === exp ? { ...e, bullets: e.bullets.slice(0, -1) } : e)) };
+  if (r.projects.length > 1) return { ...r, projects: r.projects.slice(0, -1) };
+  return null;
+}
+
+/** Gera o PDF em uma página: primeiro compacta o layout, depois corta os itens menos relevantes. */
 export async function buildResumePdf(jobId, tailored) {
   mkdirSync(OUT_DIR, { recursive: true });
   const pdf = resumePdfPath(jobId);
-  rmSync(pdf, { force: true });
-  await htmlToPdf(renderHtml(tailored), pdf);
-  return pdf;
+  let r = tailored;
+  for (let density = 0; ; density = Math.min(density + 1, DENSITY.length - 1)) {
+    rmSync(pdf, { force: true });
+    await htmlToPdf(renderHtml(r, density), pdf);
+    if (pageCount(pdf) <= 1) return pdf;
+    if (density === DENSITY.length - 1) {
+      r = trimOne(r);
+      if (!r) return pdf;
+    }
+  }
 }
